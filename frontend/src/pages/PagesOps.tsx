@@ -200,6 +200,8 @@ export function CloudPage() {
   const [adapters, setAdapters] = useState<any[]>([])
   const [serviceName, setServiceName] = useState('astraos-rag-worker')
   const [replicas, setReplicas] = useState(2)
+  const [cloudTarget, setCloudTarget] = useState('cloud-run')
+  const [offlineConfig, setOfflineConfig] = useState<any>(null)
   const [yaml, setYaml] = useState('')
   const [simRes, setSimRes] = useState<any>(null)
 
@@ -212,6 +214,12 @@ export function CloudPage() {
   const genYaml = async () => {
     const r = await api('/api/v1/cloud/manifests', { method: 'POST', body: JSON.stringify({ service_name: serviceName, replicas }) })
     setYaml(r.manifest_yaml); refresh()
+  }
+  const genOfflineConfig = async () => {
+    setOfflineConfig(await api('/api/v1/cloud/offline-config', {
+      method: 'POST',
+      body: JSON.stringify({ target: cloudTarget, service_name: serviceName, image_tag: 'astraos/backend:1.0.0', port: 8000 }),
+    }))
   }
   const runSim = async () => {
     setSimRes(await api('/api/v1/cloud/simulate-distributed', { method: 'POST', body: JSON.stringify({ requests_count: 40, replicas: 4, strategy: 'round_robin', failure_rate: 0.2 }) }))
@@ -243,6 +251,32 @@ export function CloudPage() {
             </tbody>
           </table>
         </div>
+      </div>
+
+      <div className="card">
+        <div className="card-title">Offline Cloud Deployment Template</div>
+        <div className="dim mb-3">Generates a config file only; it makes no cloud calls and does not deploy. Generating it is free, but manually deploying may incur provider charges.</div>
+        <div className="row mb-3">
+          <select className="select" value={cloudTarget} onChange={(e) => setCloudTarget(e.target.value)}>
+            <option value="azure-web-app">Azure Web App (Bicep)</option>
+            <option value="cloud-run">Google Cloud Run (YAML)</option>
+            <option value="ecs">AWS ECS Fargate (JSON)</option>
+            <option value="lambda">AWS Lambda Container (JSON)</option>
+          </select>
+          <button className="btn btn-primary" onClick={genOfflineConfig}>Generate Offline Config</button>
+        </div>
+        {offlineConfig && (
+          <>
+            <div className="dim mb-2">{offlineConfig.target} - {offlineConfig.format} - {offlineConfig.execution}</div>
+            <div className="code-block">{offlineConfig.config}</div>
+          </>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="card-title">Local Workflow Automation (n8n)</div>
+        <div className="dim mb-3">n8n runs locally in the full-stack Docker setup. In its HTTP Request node, use the internal API URL <span className="mono">http://backend:8000/api/v1/...</span>; no external AI credentials are required.</div>
+        <a className="btn btn-primary" href="http://localhost:5678" target="_blank" rel="noopener noreferrer">Open local n8n editor</a>
       </div>
 
       {simRes && (

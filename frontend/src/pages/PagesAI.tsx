@@ -309,14 +309,32 @@ export function TrainingLabPage() {
 export function InferencePage() {
   const [prompt, setPrompt] = useState('How does LoRA and RAG work together in AstraOS?')
   const [model, setModel] = useState('auto')
+  const [backend, setBackend] = useState<'auto' | 'ollama' | 'vllm' | 'transformers' | 'transformers-speculative'>('auto')
+  const [draftModel, setDraftModel] = useState('')
+  const [reasoningMode, setReasoningMode] = useState<'standard' | 'cot' | 'test-time-scaling' | 'rlm'>('standard')
+  const [numCandidates, setNumCandidates] = useState(3)
+  const [maxSubtasks, setMaxSubtasks] = useState(4)
+  const [quantization, setQuantization] = useState<'none' | '4bit' | '8bit'>('none')
+  const [kvCacheImpl, setKvCacheImpl] = useState<'dynamic' | 'static' | 'offloaded'>('dynamic')
   const [useCache, setUseCache] = useState(true)
   const [reply, setReply] = useState<any>(null)
   const [paramsB, setParamsB] = useState(7)
   const [seqLen, setSeqLen] = useState(4096)
+  const [numCtx, setNumCtx] = useState(4096)
+  const [maxTokens, setMaxTokens] = useState(512)
   const [quant, setQuant] = useState<any>(null)
 
   const run = async () => {
-    const res = await api('/api/v1/inference/generate', { method: 'POST', body: JSON.stringify({ prompt, model, use_cache: useCache }) })
+    const res = await api('/api/v1/inference/generate', {
+      method: 'POST',
+      body: JSON.stringify({
+        prompt, model, use_cache: useCache, backend, num_ctx: numCtx, max_tokens: maxTokens,
+        draft_model: draftModel, reasoning_mode: reasoningMode, num_candidates: numCandidates,
+        max_subtasks: maxSubtasks,
+        quantization: backend === 'transformers' || backend === 'transformers-speculative' ? quantization : 'none',
+        kv_cache_impl: kvCacheImpl,
+      }),
+    })
     setReply(res)
   }
   const calc = async () => {
@@ -329,16 +347,63 @@ export function InferencePage() {
     <div className="stack">
       <div className="grid grid-2">
         <div className="card">
-          <div className="card-title">Local Inference Router &amp; Semantic Cache</div>
+          <div className="card-title">Local Inference Router &amp; Cache</div>
           <div className="field">
-            <label>Model Routing</label>
-            <select className="select" value={model} onChange={(e) => setModel(e.target.value)}>
-              <option value="auto">Auto Router (Intent-Based)</option>
-              <option value="astra-gpt-mini">astra-gpt-mini (local)</option>
-              <option value="llama3.2:3b">llama3.2:3b (Ollama)</option>
+            <label>Local Engine</label>
+            <select className="select" value={backend} onChange={(e) => setBackend(e.target.value as 'auto' | 'ollama' | 'vllm' | 'transformers' | 'transformers-speculative')}>
+              <option value="auto">Auto (Ollama if running)</option>
+              <option value="ollama">Ollama (local only)</option>
+              <option value="vllm">vLLM (local only)</option>
+              <option value="transformers">Transformers (local checkpoint)</option>
+              <option value="transformers-speculative">Transformers speculative (local cache only)</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>{backend === 'transformers' || backend === 'transformers-speculative' ? 'Target Model (already downloaded locally)' : 'Model (auto or installed model ID/tag)'}</label>
+            <input className="input" value={model} onChange={(e) => setModel(e.target.value)} placeholder={backend === 'transformers' || backend === 'transformers-speculative' ? 'Local model path or cached Hugging Face model ID' : 'auto / llama3.2:3b / quantized model tag'} />
+          </div>
+          {backend === 'transformers-speculative' && (
+            <div className="field">
+              <label>Draft Model (already downloaded locally)</label>
+              <input className="input" value={draftModel} onChange={(e) => setDraftModel(e.target.value)} placeholder="Local model path or cached Hugging Face model ID" />
+            </div>
+          )}
+          <div className="field">
+            <label>Reasoning Strategy (TTS/RLM require explicit local Ollama or vLLM)</label>
+            <select className="select" value={reasoningMode} onChange={(e) => setReasoningMode(e.target.value as 'standard' | 'cot' | 'test-time-scaling' | 'rlm')}>
+              <option value="standard">Standard</option>
+              <option value="cot">Chain-of-thought prompt</option>
+              <option value="test-time-scaling">Test-time scaling (multiple local samples)</option>
+              <option value="rlm">RLM-style (bounded local decomposition)</option>
             </select>
           </div>
           <div className="field"><label>Prompt</label><textarea className="textarea" value={prompt} onChange={(e) => setPrompt(e.target.value)} /></div>
+          <div className="grid grid-2">
+            <div className="field"><label>Context Window (Ollama KV cache / local input limit)</label><input className="input" type="number" min="256" max="131072" value={numCtx} onChange={(e) => setNumCtx(Number(e.target.value))} /></div>
+            <div className="field"><label>Max Output Tokens</label><input className="input" type="number" min="1" max="32768" value={maxTokens} onChange={(e) => setMaxTokens(Number(e.target.value))} /></div>
+          </div>
+          {reasoningMode === 'test-time-scaling' && (
+            <div className="field"><label>Local Samples (2-8)</label><input className="input" type="number" min="2" max="8" value={numCandidates} onChange={(e) => setNumCandidates(Number(e.target.value))} /></div>
+          )}
+          {reasoningMode === 'rlm' && (
+            <div className="field"><label>Maximum Recursive Subtasks (1-6)</label><input className="input" type="number" min="1" max="6" value={maxSubtasks} onChange={(e) => setMaxSubtasks(Number(e.target.value))} /></div>
+          )}
+          {(backend === 'transformers' || backend === 'transformers-speculative') && (
+            <div className="grid grid-2">
+              <div className="field">
+                <label>Local Inference Quantization (CUDA + bitsandbytes)</label>
+                <select className="select" value={quantization} onChange={(e) => setQuantization(e.target.value as 'none' | '4bit' | '8bit')}>
+                  <option value="none">None</option><option value="4bit">4-bit NF4</option><option value="8bit">8-bit</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>KV Cache Strategy</label>
+                <select className="select" value={kvCacheImpl} onChange={(e) => setKvCacheImpl(e.target.value as 'dynamic' | 'static' | 'offloaded')}>
+                  <option value="dynamic">Dynamic</option><option value="static">Static</option><option value="offloaded">Offloaded to CPU</option>
+                </select>
+              </div>
+            </div>
+          )}
           <div className="row">
             <button className="btn btn-primary" onClick={run}>Generate Response</button>
             <label className="row dim" style={{ fontSize: 12 }}>
@@ -351,6 +416,8 @@ export function InferencePage() {
                 <span className="badge badge-cyan">{reply.model}</span>
                 <span className="badge badge-green">{reply.backend}</span>
                 <span className="badge">{reply.latency_ms} ms</span>
+                {reply.candidates_considered && <span className="badge badge-indigo">{reply.candidates_considered} local samples - consensus {reply.consensus_score}</span>}
+                {reply.local_model_calls && <span className="badge badge-indigo">{reply.local_model_calls} local RLM calls</span>}
                 {reply.cache_hit && <span className="badge badge-amber">CACHE HIT ({reply.cache_type})</span>}
                 <span className="badge badge-indigo">Cost: $0.00</span>
               </div>
@@ -361,6 +428,7 @@ export function InferencePage() {
 
         <div className="card">
           <div className="card-title">Quantization &amp; KV Cache VRAM Estimator</div>
+          <div className="dim mb-3">Inference stays local. For quantized inference, choose an already-installed quantized model tag; this estimator does not quantize model weights.</div>
           <div className="grid grid-2">
             <div className="field"><label>Params (Billions)</label><input className="input" type="number" value={paramsB} onChange={(e) => setParamsB(Number(e.target.value))} /></div>
             <div className="field"><label>Context Length</label><input className="input" type="number" value={seqLen} onChange={(e) => setSeqLen(Number(e.target.value))} /></div>
@@ -368,7 +436,7 @@ export function InferencePage() {
           <button className="btn mb-3" onClick={calc}>Recalculate VRAM</button>
           {quant && (
             <table>
-              <thead><tr><th>Format</th><th>Weights GB</th><th>KV Cache GB</th><th>Total GB</th><th>Speed</th></tr></thead>
+              <thead><tr><th>Format</th><th>Weights GB</th><th>KV Cache GB</th><th>Total GB</th></tr></thead>
               <tbody>
                 {quant.formats.map((f: any) => (
                   <tr key={f.format}>
@@ -376,7 +444,6 @@ export function InferencePage() {
                     <td>{f.weights_vram_gb}</td>
                     <td>{f.kv_cache_fp16_gb}</td>
                     <td style={{ color: 'var(--cyan)', fontWeight: 600 }}>{f.total_vram_gb}</td>
-                    <td><span className="badge badge-green">{f.relative_throughput}</span></td>
                   </tr>
                 ))}
               </tbody>

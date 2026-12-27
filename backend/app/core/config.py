@@ -44,6 +44,7 @@ class Settings:
     redis_url: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
     ollama_url: str = os.getenv("OLLAMA_URL", "http://localhost:11434")
     ollama_default_model: str = os.getenv("OLLAMA_DEFAULT_MODEL", "llama3.2:3b")
+    vllm_url: str = os.getenv("VLLM_URL", "http://127.0.0.1:8001")
 
     # IAM / Keycloak
     keycloak_url: str = os.getenv("KEYCLOAK_URL", "http://localhost:8080")

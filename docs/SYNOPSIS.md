@@ -36,13 +36,13 @@ Modern AI engineering fragments across disconnected tools for ML/DL, LLMs, fine-
 ## 5. System Modules (15 Modules)
 1. **AI Model Studio** – ML, DL, Tokenizer, Attention, Transformer, GPT, BERT, ViT, MoE, Mamba, Diffusion, VAE, GAN, Multimodal, SSL, World Models/JEPA
 2. **Model Training & Fine-Tuning Lab** – SFT, RLHF, DPO, GRPO, RLVR, Reward Modeling, LoRA, QLoRA, PEFT, Knowledge Distillation, Synthetic Data, Versioning
-3. **Advanced Inference Engine** – Local inference (Ollama + fallback), Quantization, KV Cache, Speculative Decoding, vLLM adapter, Model Routing, Token Optimization, Semantic & Prompt Caching, Cost Management
+3. **Advanced Inference Engine** – Loopback-only Ollama/vLLM, local CoT/test-time scaling/RLM-style modes, Transformers inference/speculative decoding and optional 4/8-bit quantization, KV-cache strategies, model routing, and semantic caching
 4. **Context Engineering & AI Memory Engine** – Context Window, Compaction, Context Rot, Prompt Engineering & Compression, Short/Long/Episodic/Semantic Memory
 5. **Enterprise RAG & Knowledge Intelligence Engine** – Upload & Processing, Embeddings, Vector/Hybrid/Semantic Search, Reranking, GraphRAG, Embedding Comparison, Cited Q&A
 6. **Agentic AI & Multi-Agent Studio** – Research, Coding, Data Analysis, Security, Testing, Documentation, Planning, Supervisor agents; tools, loops, HITL, checkpointing, sandboxing
 7. **Agent Frameworks & Harness Engineering** – LangGraph, Google ADK, Microsoft Agent Framework adapters, MCP, A2A, state management, failure recovery
 8. **AI Application Builder & API Management Center** – REST, GraphQL, gRPC, API versioning, rate limiting, async queues, WSO2/MuleSoft/Apigee/Kong/Okta adapter profiles
-9. **Cloud & Deployment Center** – Docker, Kubernetes/Minikube manifests, AWS/Azure/GCP compatible adapter labs
+9. **Cloud & Deployment Center** – Docker, Kubernetes/Minikube manifests, offline Azure/Cloud Run/ECS/Lambda config generation (no cloud calls/deployment), AWS/Azure/GCP adapter profiles
 10. **AI System Design & Distributed Architecture** – Service discovery, load balancing, circuit breaker, fault tolerance, event-driven queues
 11. **AI Observability & Monitoring Center** – Request/Agent/Token/Latency monitoring, OpenTelemetry, Prometheus, Grafana, Langfuse, LangSmith
 12. **AI Evaluation & Reliability Center** – Agent eval, RAGAS metrics, LLM-as-a-Judge, benchmarking, hallucination checks, comparison reports

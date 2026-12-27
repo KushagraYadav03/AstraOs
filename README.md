@@ -37,13 +37,13 @@ npm run dev
 ## Implemented Modules (15/15)
 1. **AI Model Studio** (`ai-model-studio/`) — ML benchmarks, Tokenizer, Attention, GPT, BERT, ViT, MoE, Mamba SSM, Diffusion, VAE, GAN, JEPA
 2. **Model Training & Fine-Tuning Lab** (`training-lab/`) — SFT, LoRA, QLoRA, DPO, GRPO, RLHF/RLVR, Knowledge Distillation, Synthetic Data
-3. **Advanced Inference Engine** (`inference-engine/`) — Ollama adapter + zero-budget local fallback, Quantization/KV cache VRAM estimator, Speculative Decoding, Model Routing, Semantic Cache
+3. **Advanced Inference Engine** (`inference-engine/`) — Loopback-only Ollama/vLLM, local CoT/test-time scaling/RLM-style modes, Transformers inference/speculative decoding and optional 4/8-bit quantization, KV-cache strategies, routing and semantic cache
 4. **Context Engineering & AI Memory** (`memory-engine/`) — Prompt compression, context rot diagnostics, compaction, Short/Long/Episodic/Semantic memory
 5. **Enterprise RAG Engine** (`rag-engine/`) — Document ingestion/upload, chunking, BM25 + TF-IDF cosine hybrid RRF search, reranking, GraphRAG entity graph, cited Q&A
 6. **Agentic AI & Multi-Agent Studio** (`agent-studio/`) — 8 specialized agents (Research, Coding, Data Analysis, Security, Testing, Documentation, Planning, Supervisor), HITL approval gates
 7. **Agent Frameworks & Harness** (`agent-studio/`) — Real LangGraph `StateGraph`, MCP JSON-RPC 2.0 server, A2A agent cards & handoff envelopes, Google ADK / MS Agent adapters
 8. **API Management Center** (`api-management/`) — REST registry, GraphQL `/graphql`, gRPC `.proto`, async event queue, Kong/WSO2/MuleSoft/Apigee/Okta adapter profiles
-9. **Cloud & Deployment Center** (`cloud-lab/`) — Docker Compose, Kubernetes/Minikube YAML generator, AWS/Azure/GCP compatible adapter labs
+9. **Cloud & Deployment Center** (`cloud-lab/`) — Docker Compose, Kubernetes/Minikube YAML, offline Azure/Cloud Run/ECS/Lambda config generators (no cloud calls or deployment)
 10. **Distributed Architecture** (`cloud-lab/`) — Load balancing & circuit-breaker fault-tolerance simulator
 11. **Observability Center** (`observability/`) — Live OpenTelemetry spans, Prometheus `/metrics`, Grafana dashboard JSON, CPU/RAM health
 12. **Evaluation & Reliability** (`evaluation/`) — RAGAS-style metrics, LLM-as-a-Judge rubric, model benchmarks
@@ -66,6 +66,14 @@ docker compose -f infrastructure/docker/docker-compose.yml up -d
 The Compose stack includes the React frontend at `http://localhost:5173`, backend API at
 `http://localhost:8000`, PostgreSQL, Qdrant, Redis, Keycloak, Prometheus, Grafana, and an HTTPS Nginx gateway.
 Grafana is provisioned automatically with the AstraOS Prometheus datasource and the Enterprise AI dashboard.
+
+The full-stack Compose launcher also starts self-hosted n8n at `http://localhost:5678`.
+It is bound to localhost, has telemetry/template lookups disabled, and is attached to an
+internal Docker network with access only to the AstraOS backend. From an n8n HTTP Request
+node, call AstraOS using `http://backend:8000/api/v1/...`. The n8n data volume persists
+workflows and credentials across restarts. This is local workflow automation only; it does
+not use n8n Cloud or call paid AI providers. Manually adding external services to workflows
+or deploying generated cloud configs can still incur charges.
 
 The cybersecurity API also exposes a live Bandit integration at `POST /api/v1/security/bandit`
 when the Bandit CLI is installed.

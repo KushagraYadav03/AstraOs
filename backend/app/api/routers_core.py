@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -109,6 +109,16 @@ class InferenceRequest(BaseModel):
     prompt: str
     model: str = "auto"
     use_cache: bool = True
+    backend: Literal["auto", "ollama", "vllm", "transformers", "transformers-speculative"] = "auto"
+    num_ctx: int = Field(default=4096, ge=256, le=131072)
+    max_tokens: int = Field(default=512, ge=1, le=32768)
+    draft_model: str = ""
+    reasoning_mode: Literal["standard", "cot", "test-time-scaling", "rlm"] = "standard"
+    num_candidates: int = Field(default=3, ge=2, le=8)
+    max_subtasks: int = Field(default=4, ge=1, le=6)
+    temperature: float = Field(default=0.2, ge=0, le=2)
+    quantization: Literal["none", "4bit", "8bit"] = "none"
+    kv_cache_impl: Literal["dynamic", "static", "offloaded"] = "dynamic"
 
 
 class QuantRequest(BaseModel):
@@ -485,18 +495,42 @@ def run_real_training(req: RealTrainingRequest) -> Dict[str, Any]:
 def inference_status() -> Dict[str, Any]:
     return {
         "ollama": inference_mod.check_ollama_status(settings.ollama_url),
+        "vllm": inference_mod.check_vllm_status(settings.vllm_url),
         "cache": inference_mod.CACHE.stats(),
     }
 
 
 @router.post("/inference/generate")
 def inference_generate(req: InferenceRequest, db: Session = Depends(get_db)) -> Dict[str, Any]:
-    result = inference_mod.run_inference(
-        prompt=req.prompt,
-        model=req.model,
-        use_cache=req.use_cache,
-        ollama_url=settings.ollama_url,
-    )
+    if req.backend == "transformers-speculative" and (
+        not req.draft_model.strip() or req.model == "auto"
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Speculative decoding requires explicit local target and draft model IDs.",
+        )
+    try:
+        result = inference_mod.run_inference(
+            prompt=req.prompt,
+            model=req.model,
+            use_cache=req.use_cache,
+            ollama_url=settings.ollama_url,
+            backend=req.backend,
+            vllm_url=settings.vllm_url,
+            num_ctx=req.num_ctx,
+            max_tokens=req.max_tokens,
+            draft_model=req.draft_model,
+            reasoning_mode=req.reasoning_mode,
+            num_candidates=req.num_candidates,
+            max_subtasks=req.max_subtasks,
+            temperature=req.temperature,
+            quantization=req.quantization,
+            kv_cache_impl=req.kv_cache_impl,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     conv = Conversation(
         title=req.prompt[:60],
         model_used=result["model"],

@@ -4,11 +4,11 @@ Observability (M11), Evaluation (M12), and Cybersecurity (M13).
 from __future__ import annotations
 
 import statistics
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_optional_user, log_audit
@@ -72,6 +72,13 @@ class ManifestRequest(BaseModel):
     port: int = 8000
     replicas: int = 2
     environment: str = "local-k8s"
+
+
+class OfflineCloudConfigRequest(BaseModel):
+    target: Literal["azure-web-app", "cloud-run", "ecs", "lambda"]
+    service_name: str = Field(min_length=1, max_length=63)
+    image_tag: str = Field(min_length=1, max_length=255)
+    port: int = Field(default=8000, ge=1, le=65535)
 
 
 class SimulateDistRequest(BaseModel):
@@ -370,6 +377,19 @@ def create_k8s_manifest(req: ManifestRequest, db: Session = Depends(get_db)) -> 
 @router.get("/cloud/adapters")
 def cloud_adapters() -> List[Dict[str, Any]]:
     return cloud_mod.get_cloud_adapters()
+
+
+@router.post("/cloud/offline-config")
+def create_offline_cloud_config(req: OfflineCloudConfigRequest) -> Dict[str, str]:
+    try:
+        return cloud_mod.generate_offline_cloud_config(
+            req.target,
+            req.service_name,
+            req.image_tag,
+            req.port,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/cloud/simulate-distributed")
