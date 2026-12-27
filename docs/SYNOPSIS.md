@@ -36,7 +36,7 @@ Modern AI engineering fragments across disconnected tools for ML/DL, LLMs, fine-
 ## 5. System Modules (15 Modules)
 1. **AI Model Studio** – ML, DL, Tokenizer, Attention, Transformer, GPT, BERT, ViT, MoE, Mamba, Diffusion, VAE, GAN, Multimodal, SSL, World Models/JEPA
 2. **Model Training & Fine-Tuning Lab** – SFT, RLHF, DPO, GRPO, RLVR, Reward Modeling, LoRA, QLoRA, PEFT, Knowledge Distillation, Synthetic Data, Versioning
-3. **Advanced Inference Engine** – Loopback-only Ollama/vLLM, local CoT/test-time scaling/RLM-style modes, Transformers inference/speculative decoding and optional 4/8-bit quantization, KV-cache strategies, model routing, and semantic caching
+3. **Advanced Inference Engine** – Loopback-only Ollama/vLLM, local CoT/test-time scaling/RLM-style modes, Transformers inference/speculative decoding and optional 4/8-bit quantization, KV-cache strategies, model routing, semantic caching, Ollama vision image Q&A, and local Whisper WAV transcription
 4. **Context Engineering & AI Memory Engine** – Context Window, Compaction, Context Rot, Prompt Engineering & Compression, Short/Long/Episodic/Semantic Memory
 5. **Enterprise RAG & Knowledge Intelligence Engine** – Upload & Processing, Embeddings, Vector/Hybrid/Semantic Search, Reranking, GraphRAG, Embedding Comparison, Cited Q&A
 6. **Agentic AI & Multi-Agent Studio** – Research, Coding, Data Analysis, Security, Testing, Documentation, Planning, Supervisor agents; tools, loops, HITL, checkpointing, sandboxing

@@ -1,22 +1,69 @@
 """Comprehensive AstraOS test suite covering all 15 modules and 22 DB entities."""
 from __future__ import annotations
 
+import base64
 import sys
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 BACKEND_DIR = Path(__file__).resolve().parents[1] / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+API_MANAGEMENT_DIR = Path(__file__).resolve().parents[1] / "api-management"
+if str(API_MANAGEMENT_DIR) not in sys.path:
+    sys.path.insert(0, str(API_MANAGEMENT_DIR))
+
 from app.main import app  # noqa: E402
 from app.database import Base  # noqa: E402
 from app.api.routers_core import inference_mod  # noqa: E402
+import grpc_server  # noqa: E402
 
 
 def _client() -> TestClient:
     return TestClient(app)
+
+
+def test_grpc_rate_limiter_is_per_client_and_expires(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(grpc_server.time, "monotonic", lambda: now[0])
+    limiter = grpc_server.ClientRateLimiter(requests_per_minute=2, max_clients=2)
+
+    assert limiter.allow("client-a")
+    assert limiter.allow("client-a")
+    assert not limiter.allow("client-a")
+    assert limiter.allow("client-b")
+
+    now[0] = 160.0
+    assert limiter.allow("client-a")
+
+
+def test_grpc_interceptor_rejects_excess_requests_from_same_ip(monkeypatch):
+    if not grpc_server._HAS_GRPC:
+        pytest.skip("grpcio is not installed")
+
+    monkeypatch.setattr(grpc_server.time, "monotonic", lambda: 100.0)
+    interceptor = grpc_server.GrpcRateLimitInterceptor(requests_per_minute=1)
+    handler = grpc_server.grpc.unary_unary_rpc_method_handler(
+        lambda request, context: "accepted"
+    )
+    wrapped = interceptor.intercept_service(lambda _: handler, None)
+
+    class Context:
+        def __init__(self, port):
+            self.port = port
+
+        def peer(self):
+            return f"ipv4:127.0.0.1:{self.port}"
+
+        def abort(self, code, details):
+            raise RuntimeError(f"{code}: {details}")
+
+    assert wrapped.unary_unary(None, Context(5000)) == "accepted"
+    with pytest.raises(RuntimeError, match="RESOURCE_EXHAUSTED"):
+        wrapped.unary_unary(None, Context(5001))
 
 
 def test_health_and_22_entities():
@@ -271,6 +318,110 @@ def test_local_reasoning_modes_are_bounded(monkeypatch):
 def test_inference_services_reject_non_loopback_urls():
     assert inference_mod.check_ollama_status("https://example.com")["available"] is False
     assert inference_mod.check_vllm_status("http://192.0.2.1:8001")["available"] is False
+
+
+def test_local_vision_uses_ollama_and_rejects_remote_endpoint(monkeypatch):
+    requests = []
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"message": {"content": "A local vision answer."}}
+
+    class FakeClient:
+        def __init__(self, timeout):
+            assert timeout == 120.0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def post(self, url, json):
+            requests.append((url, json))
+            return FakeResponse()
+
+    monkeypatch.setattr(
+        inference_mod,
+        "check_ollama_status",
+        lambda url: {"available": True, "models": ["llava:latest"]},
+    )
+    monkeypatch.setattr(inference_mod.httpx, "Client", FakeClient)
+    image = base64.b64encode(b"\x89PNG\r\n\x1a\nimage-data").decode("ascii")
+    result = inference_mod.run_ollama_vision("What is shown?", image, "llava:latest")
+
+    assert result["backend"] == "ollama-vision-local"
+    assert result["response"] == "A local vision answer."
+    assert requests[0][0] == "http://localhost:11434/api/chat"
+    assert requests[0][1]["messages"][0]["images"] == [image]
+
+    try:
+        inference_mod.run_ollama_vision("Describe", image, "llava:latest", "http://example.com")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Vision inference must reject non-loopback Ollama URLs.")
+
+
+def test_local_audio_transcription_uses_cached_model(monkeypatch):
+    import io
+    import wave
+
+    wav_buffer = io.BytesIO()
+    with wave.open(wav_buffer, "wb") as wav_file:
+        wav_file.setnchannels(1)
+        wav_file.setsampwidth(2)
+        wav_file.setframerate(16_000)
+        wav_file.writeframes(b"\x00\x00" * 16_000)
+    audio = base64.b64encode(wav_buffer.getvalue()).decode("ascii")
+    monkeypatch.setattr(
+        inference_mod,
+        "_load_local_whisper_pipeline",
+        lambda model: lambda payload: {"text": "spoken locally"},
+    )
+
+    result = inference_mod.transcribe_local_audio(audio, model="local-whisper")
+    assert result["backend"] == "transformers-whisper-local"
+    assert result["transcript"] == "spoken locally"
+
+    invalid_audio = base64.b64encode(b"not a wav").decode("ascii")
+    try:
+        inference_mod.transcribe_local_audio(invalid_audio, model="local-whisper")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Transcription must reject non-WAV audio.")
+
+
+def test_multimodal_api_endpoints_use_local_inference(monkeypatch):
+    monkeypatch.setattr(
+        inference_mod,
+        "run_ollama_vision",
+        lambda **kwargs: {"backend": "ollama-vision-local", "response": "local image answer"},
+    )
+    monkeypatch.setattr(
+        inference_mod,
+        "transcribe_local_audio",
+        lambda **kwargs: {"backend": "transformers-whisper-local", "transcript": "local transcript"},
+    )
+    with _client() as c:
+        vision = c.post("/api/v1/inference/vision", json={
+            "prompt": "Describe it",
+            "model": "llava",
+            "image_base64": "cG5n",
+        })
+        transcription = c.post("/api/v1/inference/transcribe", json={
+            "model": "local-whisper",
+            "audio_base64": "d2F2",
+        })
+
+    assert vision.status_code == 200
+    assert vision.json()["backend"] == "ollama-vision-local"
+    assert transcription.status_code == 200
+    assert transcription.json()["backend"] == "transformers-whisper-local"
 
 
 def test_memory_and_rag_and_graphrag():

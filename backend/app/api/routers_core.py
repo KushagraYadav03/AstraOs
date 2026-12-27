@@ -121,6 +121,17 @@ class InferenceRequest(BaseModel):
     kv_cache_impl: Literal["dynamic", "static", "offloaded"] = "dynamic"
 
 
+class VisionRequest(BaseModel):
+    prompt: str = Field(default="Describe this image.", min_length=1, max_length=4000)
+    model: str = Field(default="llava", min_length=1, max_length=256)
+    image_base64: str = Field(min_length=1, max_length=11_184_812)
+
+
+class AudioTranscriptionRequest(BaseModel):
+    model: str = Field(default="openai/whisper-tiny", min_length=1, max_length=512)
+    audio_base64: str = Field(min_length=1, max_length=11_184_812)
+
+
 class QuantRequest(BaseModel):
     params_billions: float = 7.0
     layers: int = 32
@@ -543,6 +554,34 @@ def inference_generate(req: InferenceRequest, db: Session = Depends(get_db)) -> 
     db.add(conv)
     db.commit()
     return result
+
+
+@router.post("/inference/vision")
+def inference_vision(req: VisionRequest) -> Dict[str, Any]:
+    try:
+        return inference_mod.run_ollama_vision(
+            prompt=req.prompt,
+            image_base64=req.image_base64,
+            model=req.model,
+            ollama_url=settings.ollama_url,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/inference/transcribe")
+def inference_transcribe(req: AudioTranscriptionRequest) -> Dict[str, Any]:
+    try:
+        return inference_mod.transcribe_local_audio(
+            audio_base64=req.audio_base64,
+            model=req.model,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/inference/quantization-estimate")

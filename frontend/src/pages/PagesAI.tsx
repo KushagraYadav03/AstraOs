@@ -2,6 +2,21 @@ import React, { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { AttentionHeatmap, KnowledgeGraphSVG, LineChart } from '../components/Charts'
 
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('Could not read the selected file.'))
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('Could not encode the selected file.'))
+        return
+      }
+      resolve(reader.result.slice(reader.result.indexOf(',') + 1))
+    }
+    reader.readAsDataURL(file)
+  })
+}
+
 /* -------------------- OVERVIEW -------------------- */
 export function OverviewPage({ onNavigate }: { onNavigate: (id: string) => void }) {
   const [data, setData] = useState<any>(null)
@@ -323,6 +338,15 @@ export function InferencePage() {
   const [numCtx, setNumCtx] = useState(4096)
   const [maxTokens, setMaxTokens] = useState(512)
   const [quant, setQuant] = useState<any>(null)
+  const [visionImage, setVisionImage] = useState<File | null>(null)
+  const [visionPrompt, setVisionPrompt] = useState('Describe this image.')
+  const [visionModel, setVisionModel] = useState('llava')
+  const [visionReply, setVisionReply] = useState<any>(null)
+  const [audioFile, setAudioFile] = useState<File | null>(null)
+  const [whisperModel, setWhisperModel] = useState('openai/whisper-tiny')
+  const [transcription, setTranscription] = useState<any>(null)
+  const [multimodalError, setMultimodalError] = useState('')
+  const [multimodalBusy, setMultimodalBusy] = useState(false)
 
   const run = async () => {
     const res = await api('/api/v1/inference/generate', {
@@ -340,6 +364,38 @@ export function InferencePage() {
   const calc = async () => {
     const res = await api('/api/v1/inference/quantization-estimate', { method: 'POST', body: JSON.stringify({ params_billions: paramsB, seq_len: seqLen }) })
     setQuant(res)
+  }
+  const analyzeImage = async () => {
+    if (!visionImage) return
+    setMultimodalError('')
+    setMultimodalBusy(true)
+    try {
+      const image_base64 = await readFileAsBase64(visionImage)
+      setVisionReply(await api('/api/v1/inference/vision', {
+        method: 'POST',
+        body: JSON.stringify({ prompt: visionPrompt, model: visionModel, image_base64 }),
+      }))
+    } catch (e: any) {
+      setMultimodalError(e.message)
+    } finally {
+      setMultimodalBusy(false)
+    }
+  }
+  const transcribeAudio = async () => {
+    if (!audioFile) return
+    setMultimodalError('')
+    setMultimodalBusy(true)
+    try {
+      const audio_base64 = await readFileAsBase64(audioFile)
+      setTranscription(await api('/api/v1/inference/transcribe', {
+        method: 'POST',
+        body: JSON.stringify({ model: whisperModel, audio_base64 }),
+      }))
+    } catch (e: any) {
+      setMultimodalError(e.message)
+    } finally {
+      setMultimodalBusy(false)
+    }
   }
   useEffect(() => { calc() }, [])
 
@@ -449,6 +505,47 @@ export function InferencePage() {
               </tbody>
             </table>
           )}
+        </div>
+      </div>
+      <div className="card">
+        <div className="card-title">Local Multimodal AI <span className="badge badge-green">No paid APIs</span></div>
+        <p className="dim">Images go only to your loopback Ollama vision model. WAV transcription uses a locally cached Transformers Whisper checkpoint; models are never downloaded automatically.</p>
+        {multimodalError && <div className="alert">{multimodalError}</div>}
+        <div className="grid grid-2">
+          <div className="card">
+            <div className="card-title">Image Understanding · Ollama Vision</div>
+            <div className="field">
+              <label>Installed Ollama Vision Model</label>
+              <input className="input" value={visionModel} onChange={(e) => setVisionModel(e.target.value)} placeholder="llava or qwen2.5vl:3b" />
+            </div>
+            <div className="field">
+              <label>Image (PNG, JPEG, WebP · max 8 MiB)</label>
+              <input className="input" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => setVisionImage(e.target.files?.[0] ?? null)} />
+            </div>
+            <div className="field">
+              <label>Question about the image</label>
+              <textarea className="textarea" value={visionPrompt} onChange={(e) => setVisionPrompt(e.target.value)} />
+            </div>
+            <button className="btn btn-primary" disabled={!visionImage || multimodalBusy} onClick={analyzeImage}>
+              {multimodalBusy ? 'Processing…' : 'Analyze Image Locally'}
+            </button>
+            {visionReply && <div className="mt-3"><span className="badge badge-cyan">{visionReply.model}</span><div className="code-block mt-2">{visionReply.response}</div></div>}
+          </div>
+          <div className="card">
+            <div className="card-title">Audio Transcription · Local Whisper</div>
+            <div className="field">
+              <label>Whisper checkpoint (already cached or local directory)</label>
+              <input className="input" value={whisperModel} onChange={(e) => setWhisperModel(e.target.value)} />
+            </div>
+            <div className="field">
+              <label>PCM WAV audio · max 8 MiB, 10 minutes</label>
+              <input className="input" type="file" accept=".wav,audio/wav" onChange={(e) => setAudioFile(e.target.files?.[0] ?? null)} />
+            </div>
+            <button className="btn btn-primary" disabled={!audioFile || multimodalBusy} onClick={transcribeAudio}>
+              {multimodalBusy ? 'Processing…' : 'Transcribe Audio Locally'}
+            </button>
+            {transcription && <div className="mt-3"><span className="badge badge-cyan">{transcription.model}</span><div className="code-block mt-2">{transcription.transcript}</div></div>}
+          </div>
         </div>
       </div>
     </div>

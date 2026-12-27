@@ -1,6 +1,50 @@
 # AstraOS — Autonomous Enterprise AI Operating System
 
-A unified, zero-budget, open-source enterprise AI engineering platform implementing **all 15 modules** and **all 22 relational database entities** from the AstraOS Project Synopsis.
+AstraOS is a modular, open-source, enterprise AI engineering platform that brings model experimentation, training, local inference, retrieval-augmented generation, agent orchestration, API management, cloud deployment tools, observability, evaluation, cybersecurity, and identity management into one unified control plane. The system is implemented as a React/TypeScript dashboard backed by a FastAPI service, with SQLite for zero-config local operation and optional PostgreSQL, Qdrant, Redis, Keycloak, Prometheus, Grafana, Docker, Kubernetes, n8n, and local AI runtimes for an enterprise deployment stack.
+
+The project addresses the fragmentation of modern AI engineering tools by providing a single workspace for the complete lifecycle of AI applications. AstraOS supports 15 functional modules and persists the platform through 22 SQLAlchemy database entities. It is designed primarily for local and self-hosted use: hosted AI APIs and paid model services are not required, and cloud deployment features generate configuration or simulate infrastructure behavior rather than making real cloud deployment calls.
+
+## Project Objectives
+
+- Unify AI/ML experimentation and enterprise AI operations in one dashboard.
+- Provide local model architecture demonstrations and training/fine-tuning workflows.
+- Support private inference through loopback-only Ollama and vLLM, plus cached Transformers models.
+- Enable document ingestion, hybrid search, reranking, GraphRAG, and cited retrieval answers.
+- Orchestrate specialized AI agents using LangGraph, MCP, A2A, checkpoints, and human approval gates.
+- Provide REST, GraphQL, gRPC, event queue, and enterprise gateway adapter interfaces.
+- Support Docker and Kubernetes configuration generation, load-balancing simulation, and offline cloud configuration generation.
+- Centralize request monitoring, Prometheus metrics, Grafana dashboards, RAG evaluation, and LLM judging.
+- Include static OWASP-oriented security checks, prompt guardrails, vulnerability reporting, and a Bandit integration.
+- Implement JWT authentication, PBKDF2-SHA256 password hashing, role-based access control, audit logs, OIDC discovery, and Keycloak configuration export.
+
+## Implemented Capabilities
+
+| Area | Implemented features |
+|---|---|
+| AI Model Studio | Model catalog, tokenization, scaled dot-product attention, ML benchmarks, GPT, BERT, ViT, MoE, Mamba SSM, diffusion, VAE, GAN, and JEPA demonstrations |
+| Training & Fine-Tuning | SFT, LoRA, QLoRA, DPO, GRPO, RLHF/RLVR-style runs, reward modeling, knowledge distillation, synthetic datasets, and experiment tracking |
+| Inference | Ollama, vLLM, Transformers, speculative decoding, 4-bit/8-bit modes, KV-cache strategies, routing, semantic cache, standard/CoT/test-time-scaling/RLM-style modes, vision Q&A, and PCM WAV transcription |
+| Memory & RAG | Short-, long-, episodic-, and semantic memory; prompt compression; context analysis and compaction; document upload/chunking; BM25 and TF-IDF hybrid RRF search; reranking; GraphRAG; citations |
+| Agentic AI | Eight specialized roles, supervisor orchestration, LangGraph `StateGraph`, MCP JSON-RPC tools, A2A cards and envelopes, checkpoints, tool registration, and HITL approval workflows |
+| API & Integration | REST API registry, GraphQL gateway, gRPC `.proto` contract and server support, asynchronous event queue, and Kong, WSO2, MuleSoft, Apigee, Okta, and cloud adapter profiles |
+| Cloud & Distributed Systems | Docker Compose, Kubernetes/Minikube manifests, offline Azure/Cloud Run/ECS/Lambda configuration generation, round-robin load balancing, and circuit-breaker simulation |
+| Operations & Reliability | OpenTelemetry-style spans, trace IDs, HTTP metrics, CPU/RAM monitoring, Prometheus output, Grafana provisioning, RAGAS-style metrics, and LLM-as-a-Judge |
+| Security & IAM | OWASP Top 10 code scanning, SQLi/XSS/prompt-injection checks, prompt guardrails, Bandit support, JWT, RBAC, permissions, OIDC discovery, Keycloak export, and audit logs |
+| User Interface | React + TypeScript enterprise dashboard with module navigation, live entity counts, runtime status, interactive experiments, workflow approvals, and dark-mode styling |
+
+## Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| Frontend | React 18, TypeScript, Vite, Lucide React |
+| Backend | Python, FastAPI, Pydantic, SQLAlchemy |
+| AI/ML | NumPy, Scikit-learn, PyTorch, Transformers, Diffusers, PEFT, TRL, TensorFlow, Sentence Transformers |
+| Retrieval & Memory | BM25/TF-IDF hybrid RRF, in-memory local retrieval, optional Qdrant |
+| Agent Frameworks | LangGraph, LangChain Core, MCP-style JSON-RPC, A2A-style envelopes |
+| Data & Integration | SQLite, optional PostgreSQL, Redis, GraphQL-style gateway, gRPC |
+| Security & Observability | PBKDF2-SHA256, HS256 JWT, OpenTelemetry-style tracing, Prometheus, Grafana, Bandit |
+| Infrastructure | Docker, Docker Compose, Kubernetes/Minikube, Nginx, n8n, optional Keycloak |
+| Testing | Pytest, FastAPI TestClient, frontend TypeScript/Vite build |
 
 ## Quick Start (Zero-Budget Local Mode)
 
@@ -37,7 +81,7 @@ npm run dev
 ## Implemented Modules (15/15)
 1. **AI Model Studio** (`ai-model-studio/`) — ML benchmarks, Tokenizer, Attention, GPT, BERT, ViT, MoE, Mamba SSM, Diffusion, VAE, GAN, JEPA
 2. **Model Training & Fine-Tuning Lab** (`training-lab/`) — SFT, LoRA, QLoRA, DPO, GRPO, RLHF/RLVR, Knowledge Distillation, Synthetic Data
-3. **Advanced Inference Engine** (`inference-engine/`) — Loopback-only Ollama/vLLM, local CoT/test-time scaling/RLM-style modes, Transformers inference/speculative decoding and optional 4/8-bit quantization, KV-cache strategies, routing and semantic cache
+3. **Advanced Inference Engine** (`inference-engine/`) — Loopback-only Ollama/vLLM, local CoT/test-time scaling/RLM-style modes, Transformers inference/speculative decoding and optional 4/8-bit quantization, KV-cache strategies, routing, semantic cache, Ollama vision image Q&A, and local Whisper WAV transcription
 4. **Context Engineering & AI Memory** (`memory-engine/`) — Prompt compression, context rot diagnostics, compaction, Short/Long/Episodic/Semantic memory
 5. **Enterprise RAG Engine** (`rag-engine/`) — Document ingestion/upload, chunking, BM25 + TF-IDF cosine hybrid RRF search, reranking, GraphRAG entity graph, cited Q&A
 6. **Agentic AI & Multi-Agent Studio** (`agent-studio/`) — 8 specialized agents (Research, Coding, Data Analysis, Security, Testing, Documentation, Planning, Supervisor), HITL approval gates
@@ -50,6 +94,10 @@ npm run dev
 13. **Cybersecurity Center** (`cybersecurity/`) — OWASP Top 10 static scanner, prompt-injection guardrail firewall, intentionally vulnerable demo target
 14. **IAM Center** (`iam/`) — PBKDF2-SHA256 hashing, HS256 JWT, RBAC, OIDC discovery, Keycloak realm export, audit logs
 15. **Enterprise AI Dashboard** (`frontend/`) — Unified React + TypeScript dark-mode control plane across all modules
+
+### Local Multimodal Inference
+
+The Inference Engine provides image Q&A through an already-installed Ollama vision model and PCM WAV transcription through an already-cached/local Transformers Whisper checkpoint. Image requests are limited to PNG/JPEG/WebP up to 8 MiB; audio accepts PCM WAV up to 8 MiB and 10 minutes. Models are never downloaded automatically, and requests are not sent to paid or hosted AI APIs. Install Ollama and a vision model locally, and pre-cache a Whisper checkpoint before using these features.
 
 ## Running Automated Tests
 ```powershell

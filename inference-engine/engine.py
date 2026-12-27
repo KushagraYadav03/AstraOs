@@ -10,7 +10,12 @@ import ipaddress
 import json
 import re
 import time
+import base64
+import io
+import threading
+import wave
 from collections import OrderedDict
+from functools import lru_cache
 from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
@@ -86,6 +91,8 @@ class _SemanticPromptCache:
 
 
 CACHE = _SemanticPromptCache()
+_MAX_MULTIMODAL_BYTES = 8 * 1024 * 1024
+_ASR_PIPELINE_LOCK = threading.Lock()
 
 
 def check_ollama_status(ollama_url: str = "http://localhost:11434") -> Dict[str, Any]:
@@ -129,6 +136,165 @@ def check_vllm_status(vllm_url: str = "http://127.0.0.1:8001") -> Dict[str, Any]
     except httpx.HTTPError as exc:
         return {"available": False, "url": vllm_url, "models": [], "error": str(exc)}
     return {"available": False, "url": vllm_url, "models": [], "error": "Local vLLM server is unavailable."}
+
+
+def run_ollama_vision(
+    prompt: str,
+    image_base64: str,
+    model: str,
+    ollama_url: str = "http://localhost:11434",
+) -> Dict[str, Any]:
+    if not _is_local_url(ollama_url):
+        raise ValueError("Only loopback Ollama URLs are allowed for multimodal inference.")
+    if not prompt.strip() or not model.strip():
+        raise ValueError("A prompt and an installed local vision model are required.")
+    if len(image_base64) > ((_MAX_MULTIMODAL_BYTES + 2) // 3) * 4:
+        raise ValueError("Image exceeds the 8 MiB limit.")
+    try:
+        image = base64.b64decode(image_base64, validate=True)
+    except (ValueError, base64.binascii.Error) as exc:
+        raise ValueError("image_base64 must contain valid base64 data.") from exc
+    if not image or len(image) > _MAX_MULTIMODAL_BYTES:
+        raise ValueError("Image must be non-empty and no larger than 8 MiB.")
+    if not (
+        image.startswith(b"\x89PNG\r\n\x1a\n")
+        or image.startswith(b"\xff\xd8\xff")
+        or (image.startswith(b"RIFF") and image[8:12] == b"WEBP")
+    ):
+        raise ValueError("Only PNG, JPEG, and WebP images are supported.")
+
+    status = check_ollama_status(ollama_url)
+    if not status["available"]:
+        raise RuntimeError("Local Ollama is unavailable; start it and install a vision model first.")
+    selected_model = model.strip()
+    if selected_model not in status["models"]:
+        raise RuntimeError(f"Vision model '{selected_model}' is not installed in local Ollama.")
+
+    start = time.perf_counter()
+    try:
+        with httpx.Client(timeout=120.0) as client:
+            response = client.post(
+                f"{ollama_url.rstrip('/')}/api/chat",
+                json={
+                    "model": selected_model,
+                    "stream": False,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": prompt.strip(),
+                            "images": [image_base64],
+                        }
+                    ],
+                },
+            )
+            response.raise_for_status()
+            answer = response.json().get("message", {}).get("content", "").strip()
+    except httpx.HTTPError as exc:
+        raise RuntimeError(f"Local Ollama vision request failed: {exc}") from exc
+    except (AttributeError, TypeError) as exc:
+        raise RuntimeError("Local Ollama returned an invalid vision response.") from exc
+    if not answer:
+        raise RuntimeError("Local vision model returned an empty response.")
+
+    return {
+        "model": selected_model,
+        "backend": "ollama-vision-local",
+        "response": answer,
+        "latency_ms": round((time.perf_counter() - start) * 1000.0, 2),
+        "local_cost_usd": 0.0,
+    }
+
+
+def _read_pcm_wav(audio_bytes: bytes):
+    try:
+        with wave.open(io.BytesIO(audio_bytes), "rb") as wav_file:
+            channels = wav_file.getnchannels()
+            sample_width = wav_file.getsampwidth()
+            sample_rate = wav_file.getframerate()
+            frame_count = wav_file.getnframes()
+            if wav_file.getcomptype() != "NONE" or sample_width != 2:
+                raise ValueError("Audio must be an uncompressed 16-bit PCM WAV file.")
+            if channels not in {1, 2} or not 8_000 <= sample_rate <= 96_000:
+                raise ValueError("WAV must be mono/stereo with a sample rate from 8 to 96 kHz.")
+            if frame_count < 1 or frame_count / sample_rate > 600:
+                raise ValueError("Audio duration must be between 0 and 600 seconds.")
+            pcm = wav_file.readframes(frame_count)
+    except (wave.Error, EOFError) as exc:
+        raise ValueError("Audio must be a valid PCM WAV file.") from exc
+
+    if len(pcm) != frame_count * channels * sample_width:
+        raise ValueError("WAV audio data is incomplete.")
+
+    try:
+        import numpy as np
+    except ImportError as exc:
+        raise RuntimeError("Local audio transcription requires NumPy.") from exc
+
+    samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
+    if channels == 2:
+        samples = samples.reshape(-1, 2).mean(axis=1)
+    if sample_rate != 16_000:
+        resampled_length = max(1, round(len(samples) * 16_000 / sample_rate))
+        samples = np.interp(
+            np.linspace(0, len(samples) - 1, resampled_length),
+            np.arange(len(samples)),
+            samples,
+        ).astype(np.float32)
+    return samples, 16_000
+
+
+@lru_cache(maxsize=1)
+def _load_local_whisper_pipeline(model: str):
+    try:
+        import torch
+        from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
+    except ImportError as exc:
+        raise RuntimeError("Local transcription requires the installed torch and transformers packages.") from exc
+
+    try:
+        processor = AutoProcessor.from_pretrained(model, local_files_only=True)
+        speech_model = AutoModelForSpeechSeq2Seq.from_pretrained(model, local_files_only=True)
+        device = 0 if torch.cuda.is_available() else -1
+        return pipeline(
+            "automatic-speech-recognition",
+            model=speech_model,
+            tokenizer=processor.tokenizer,
+            feature_extractor=processor.feature_extractor,
+            device=device,
+        )
+    except OSError as exc:
+        raise RuntimeError(
+            "Whisper checkpoint must already be present in the local Hugging Face cache or a local directory."
+        ) from exc
+
+
+def transcribe_local_audio(audio_base64: str, model: str = "openai/whisper-tiny") -> Dict[str, Any]:
+    if not model.strip():
+        raise ValueError("A local Whisper model name or directory is required.")
+    if len(audio_base64) > ((_MAX_MULTIMODAL_BYTES + 2) // 3) * 4:
+        raise ValueError("Audio exceeds the 8 MiB limit.")
+    try:
+        audio_bytes = base64.b64decode(audio_base64, validate=True)
+    except (ValueError, base64.binascii.Error) as exc:
+        raise ValueError("audio_base64 must contain valid base64 data.") from exc
+    if not audio_bytes or len(audio_bytes) > _MAX_MULTIMODAL_BYTES:
+        raise ValueError("Audio must be non-empty and no larger than 8 MiB.")
+
+    samples, sample_rate = _read_pcm_wav(audio_bytes)
+    start = time.perf_counter()
+    with _ASR_PIPELINE_LOCK:
+        transcriber = _load_local_whisper_pipeline(model.strip())
+        result = transcriber({"raw": samples, "sampling_rate": sample_rate})
+    transcript = result.get("text", "").strip()
+    if not transcript:
+        raise RuntimeError("Local Whisper model returned an empty transcription.")
+    return {
+        "model": model.strip(),
+        "backend": "transformers-whisper-local",
+        "transcript": transcript,
+        "latency_ms": round((time.perf_counter() - start) * 1000.0, 2),
+        "local_cost_usd": 0.0,
+    }
 
 
 def route_model(prompt: str, preference: str = "auto") -> Dict[str, str]:
