@@ -1,0 +1,259 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: astraos
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: astraos-config
+  namespace: astraos
+data:
+  APP_NAME: "AstraOS"
+  APP_ENV: "kubernetes"
+  PROMETHEUS_ENABLED: "true"
+  QDRANT_URL: "http://qdrant-svc:6333"
+  REDIS_URL: "redis://redis-svc:6379/0"
+  DATABASE_URL: "postgresql+psycopg://astraos:astraos_dev_password@postgres-svc:5432/astraos"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: astraos-secrets
+  namespace: astraos
+type: Opaque
+stringData:
+  SECRET_KEY: "replace-with-a-random-production-secret"
+  POSTGRES_PASSWORD: "astraos_dev_password"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: astraos-backend
+  namespace: astraos
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: astraos-backend
+  template:
+    metadata:
+      labels:
+        app: astraos-backend
+    spec:
+      containers:
+        - name: backend
+          image: astraos/backend:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: astraos-config
+            - secretRef:
+                name: astraos-secrets
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: astraos-backend-svc
+  namespace: astraos
+spec:
+  selector:
+    app: astraos-backend
+  ports:
+    - port: 8000
+      targetPort: 8000
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: astraos-postgres
+  namespace: astraos
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: astraos-postgres
+  template:
+    metadata:
+      labels:
+        app: astraos-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: astraos
+            - name: POSTGRES_DB
+              value: astraos
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: astraos-secrets
+                  key: POSTGRES_PASSWORD
+          volumeMounts:
+            - name: postgres-data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: postgres-data
+          persistentVolumeClaim:
+            claimName: astraos-postgres-pvc
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: astraos-postgres-pvc
+  namespace: astraos
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-svc
+  namespace: astraos
+spec:
+  selector:
+    app: astraos-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: astraos-redis
+  namespace: astraos
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: astraos-redis
+  template:
+    metadata:
+      labels:
+        app: astraos-redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports:
+            - containerPort: 6379
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-svc
+  namespace: astraos
+spec:
+  selector:
+    app: astraos-redis
+  ports:
+    - port: 6379
+      targetPort: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: astraos-qdrant
+  namespace: astraos
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: astraos-qdrant
+  template:
+    metadata:
+      labels:
+        app: astraos-qdrant
+    spec:
+      containers:
+        - name: qdrant
+          image: qdrant/qdrant:latest
+          ports:
+            - containerPort: 6333
+          volumeMounts:
+            - name: qdrant-data
+              mountPath: /qdrant/storage
+      volumes:
+        - name: qdrant-data
+          persistentVolumeClaim:
+            claimName: astraos-qdrant-pvc
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: astraos-qdrant-pvc
+  namespace: astraos
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qdrant-svc
+  namespace: astraos
+spec:
+  selector:
+    app: astraos-qdrant
+  ports:
+    - port: 6333
+      targetPort: 6333
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: astraos-frontend
+  namespace: astraos
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: astraos-frontend
+  template:
+    metadata:
+      labels:
+        app: astraos-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: astraos/frontend:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: astraos-frontend-svc
+  namespace: astraos
+spec:
+  selector:
+    app: astraos-frontend
+  ports:
+    - port: 80
+      targetPort: 80
+  type: ClusterIP

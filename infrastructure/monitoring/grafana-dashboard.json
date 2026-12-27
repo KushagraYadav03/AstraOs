@@ -1,0 +1,31 @@
+{
+  "title": "AstraOS Enterprise AI Observability",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "id": 1,
+      "title": "HTTP Requests / sec",
+      "type": "timeseries",
+      "targets": [{ "expr": "rate(astraos_http_requests_total[1m])" }]
+    },
+    {
+      "id": 2,
+      "title": "Request Latency (p95 ms)",
+      "type": "timeseries",
+      "targets": [{ "expr": "histogram_quantile(0.95, rate(astraos_http_request_duration_ms_bucket[5m]))" }]
+    },
+    {
+      "id": 3,
+      "title": "AI Tokens Processed",
+      "type": "stat",
+      "targets": [{ "expr": "sum(astraos_tokens_total)" }]
+    },
+    {
+      "id": 4,
+      "title": "Registered Agents",
+      "type": "stat",
+      "targets": [{ "expr": "astraos_active_agents" }]
+    }
+  ]
+}
